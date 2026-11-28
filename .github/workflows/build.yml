@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,9 +24,33 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle :app:assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk NumberTap.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: NumberTap-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: NumberTap.apk
+
+      # Easy phone download: Releases → "latest" → NumberTap.apk
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: NumberTap (latest build)
+          body: "Built from ${{ github.sha }}"
+          files: NumberTap.apk
+          make_latest: true
+
+      # Also keep the APK on a separate branch
+      - name: Push APK to apk branch
+        run: |
+          mkdir /tmp/out && cp NumberTap.apk /tmp/out/
+          cd /tmp/out
+          git init -q -b apk
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add NumberTap.apk
+          git commit -q -m "APK from ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" apk
