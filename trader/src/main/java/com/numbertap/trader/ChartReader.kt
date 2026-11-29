@@ -52,6 +52,16 @@ object ChartReader {
             cls[i] = classify((p shr 16) and 255, (p shr 8) and 255, p and 255)
         }
 
+        // Erase horizontal lines (current-price line, coloured grid): a row where one colour
+        // covers more than half of the width can't be candles.
+        for (y in 0 until h) {
+            var bull = 0; var bear = 0
+            val o = y * w
+            for (x in 0 until w) when (cls[o + x]) { BULL -> bull++; BEAR -> bear++ }
+            val lineK = when { bull > w / 2 -> BULL; bear > w / 2 -> BEAR; else -> NONE }
+            if (lineK != NONE) for (x in 0 until w) if (cls[o + x] == lineK) cls[o + x] = NONE
+        }
+
         val colClass = ByteArray(w)
         val segTop = IntArray(w)
         val segBot = IntArray(w)
