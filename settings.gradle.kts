@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "NumberTap"
-include(":app")
+include(":app", ":trader")

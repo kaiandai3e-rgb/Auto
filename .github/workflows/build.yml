@@ -23,15 +23,25 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build debug APK
+      - name: Test and build APKs
         run: |
-          gradle :app:assembleDebug --no-daemon --stacktrace
+          gradle :trader:testDebugUnitTest :app:assembleDebug :trader:assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk NumberTap.apk
+          cp trader/build/outputs/apk/debug/trader-debug.apk ChartReader.apk
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: trader/build/reports/tests/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NumberTap-apk
-          path: NumberTap.apk
+          name: apks
+          path: |
+            NumberTap.apk
+            ChartReader.apk
 
       # Easy phone download: Releases → "latest" → NumberTap.apk
       - name: Publish release
@@ -40,17 +50,19 @@ jobs:
           tag_name: latest
           name: NumberTap (latest build)
           body: "Built from ${{ github.sha }}"
-          files: NumberTap.apk
+          files: |
+            NumberTap.apk
+            ChartReader.apk
           make_latest: true
 
       # Also keep the APK on a separate branch
       - name: Push APK to apk branch
         run: |
-          mkdir /tmp/out && cp NumberTap.apk /tmp/out/
+          mkdir /tmp/out && cp NumberTap.apk ChartReader.apk /tmp/out/
           cd /tmp/out
           git init -q -b apk
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add NumberTap.apk
+          git add NumberTap.apk ChartReader.apk
           git commit -q -m "APK from ${{ github.sha }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" apk

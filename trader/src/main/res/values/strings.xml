@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">قارئ الشارت</string>
+    <string name="acc_desc">تستخدم هذه الخدمة فقط للضغط على زر الشراء أو البيع الذي تحدده عندما تتحقق شروط الإشارة.</string>
+</resources>
