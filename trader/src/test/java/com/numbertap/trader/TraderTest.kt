@@ -69,25 +69,61 @@ class TraderTest {
     private fun series(closes: List<Double>): MutableList<Candle> =
         closes.zipWithNext { a, b -> Candle(a, maxOf(a, b) + 1, minOf(a, b) - 1, b) }.toMutableList()
 
-    @Test
-    fun buySignalAfterSelloffAndRejection() {
-        val closes = (0..35).map { 500.0 - it * 6 + (if (it % 3 == 0) 2.0 else 0.0) }
+    /** Ranging market (sine wave), a short [drops]-candle dip, then a pin bar with a long lower wick. */
+    private fun dipThenPinBar(drops: Int = 6): MutableList<Candle> {
+        val closes = (0 until 40).map { 300.0 + 8 * kotlin.math.sin(it * 0.9) }.toMutableList()
+        repeat(drops) { closes.add(closes.last() - 5) }
         val cs = series(closes)
-        val prev = cs.last().close
-        // long lower wick far below the band, closes slightly up
-        cs.add(Candle(prev, prev + 2, prev - 80, prev + 1))
-        val a = Strategy.analyze(cs)
-        assertEquals(a.reason, Signal.BUY, a.signal)
+        val p = cs.last().close
+        cs.add(Candle(p, p + 1, p - 25, p + 0.5))
+        return cs
+    }
+
+    /** Mirror image of a series: turns a buy setup into the equivalent sell setup. */
+    private fun mirror(cs: List<Candle>) = cs.map { Candle(600 - it.open, 600 - it.low, 600 - it.high, 600 - it.close) }
+
+    @Test
+    fun adxBasics() {
+        val trend = series((0..40).map { 500.0 - it * 6 })
+        assertTrue(Strategy.adx(trend) > 50)
+        assertTrue(Strategy.adx(dipThenPinBar()) < 25)
     }
 
     @Test
-    fun sellSignalAfterRallyAndRejection() {
-        val closes = (0..35).map { 100.0 + it * 6 - (if (it % 3 == 0) 2.0 else 0.0) }
+    fun buySignalInRangeAfterDipAndPinBar() {
+        val cs = dipThenPinBar()
+        for (lv in Level.values()) {
+            val a = Strategy.analyze(cs, lv)
+            assertEquals("$lv: ${a.reason}", Signal.BUY, a.signal)
+        }
+    }
+
+    @Test
+    fun sellSignalIsSymmetric() {
+        val cs = mirror(dipThenPinBar())
+        for (lv in Level.values()) {
+            val a = Strategy.analyze(cs, lv)
+            assertEquals("$lv: ${a.reason}", Signal.SELL, a.signal)
+        }
+    }
+
+    @Test
+    fun strongTrendBlocksStrictAndMedium() {
+        val closes = (0..35).map { 500.0 - it * 6 + (if (it % 3 == 0) 2.0 else 0.0) }
         val cs = series(closes)
         val prev = cs.last().close
-        cs.add(Candle(prev, prev + 80, prev - 2, prev - 1))
-        val a = Strategy.analyze(cs)
-        assertEquals(a.reason, Signal.SELL, a.signal)
+        cs.add(Candle(prev, prev + 2, prev - 80, prev + 1))
+        assertEquals(Signal.NONE, Strategy.analyze(cs, Level.STRICT).signal)
+        assertEquals(Signal.NONE, Strategy.analyze(cs, Level.MEDIUM).signal)
+    }
+
+    @Test
+    fun weakWickBlocksStrict() {
+        val cs = dipThenPinBar()
+        val p = cs[cs.size - 2].close
+        // same dip, but the last candle is a big body with a short lower wick
+        cs[cs.size - 1] = Candle(p, p + 1, p - 25, p - 20)
+        assertEquals(Signal.NONE, Strategy.analyze(cs, Level.STRICT).signal)
     }
 
     @Test
@@ -103,16 +139,6 @@ class TraderTest {
         cs.add(Candle(prev, prev + 2, prev - 60, 301.0))
         assertEquals(Signal.NONE, Strategy.analyze(cs, Level.STRICT).signal)
         assertEquals(Signal.NONE, Strategy.analyze(cs, Level.MEDIUM).signal)
-        assertEquals(Signal.BUY, Strategy.analyze(cs, Level.ACTIVE).signal)
-    }
-
-    @Test
-    fun mediumLevelUsesRsi7() {
-        val closes = (0..35).map { 500.0 - it * 6 + (if (it % 3 == 0) 2.0 else 0.0) }
-        val cs = series(closes)
-        val prev = cs.last().close
-        cs.add(Candle(prev, prev + 2, prev - 80, prev + 1))
-        assertEquals(Signal.BUY, Strategy.analyze(cs, Level.MEDIUM).signal)
         assertEquals(Signal.BUY, Strategy.analyze(cs, Level.ACTIVE).signal)
     }
 

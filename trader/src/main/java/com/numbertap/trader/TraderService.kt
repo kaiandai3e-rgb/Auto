@@ -51,7 +51,7 @@ class TraderService : Service() {
         const val EXTRA_DATA = "data"
         private const val CHANNEL = "trader"
         /** Decide this long before the candle closes, so the trade opens with the next candle. */
-        private const val DECIDE_BEFORE_MS = 2000L
+        private const val DECIDE_BEFORE_MS = 1000L
         private const val TICK_MS = 200L
         private const val PREVIEW_EVERY_MS = 1000L
 
@@ -287,9 +287,10 @@ class TraderService : Service() {
     private fun showAnalysis(a: Analysis, msToClose: Long) {
         val rsi = if (a.rsi.isNaN()) "—" else String.format(Locale.US, "%.1f", a.rsi)
         val band = when (a.band) { -1 -> "تحت/عند السفلي"; 1 -> "فوق/عند العلوي"; else -> "داخل" }
+        val adx = if (a.adx.isNaN()) "—" else String.format(Locale.US, "%.0f", a.adx)
         val secs = (msToClose / 1000.0).roundToInt()
         main.post {
-            readout.text = "شموع: ${a.candles}  |  RSI(${level.rsiN}): $rsi\nبولنجر: $band  |  الإغلاق بعد: ${secs}ث"
+            readout.text = "شموع: ${a.candles}  |  RSI(${level.rsiN}): $rsi  |  ADX: $adx\nبولنجر: $band  |  الإغلاق بعد: ${secs}ث"
         }
     }
 
@@ -533,9 +534,9 @@ class TraderService : Service() {
                 level = Level.values()[(level.ordinal + 1) % Level.values().size]
                 text = "مستوى الصرامة: ${level.label}"
                 toast(when (level) {
-                    Level.STRICT -> "صارم: بولنجر + RSI(14) ≤30/≥70 — إشارات قليلة"
-                    Level.MEDIUM -> "متوسط: بولنجر + RSI(7) ≤20/≥80"
-                    Level.ACTIVE -> "نشط: لمس البولنجر مع الارتداد فقط — إشارات أكثر وجودة أقل"
+                    Level.STRICT -> "صارم: بولنجر + RSI(14) 30/70 + ADX<25 + ذيل ارتداد واضح — إشارات قليلة"
+                    Level.MEDIUM -> "متوسط: بولنجر + RSI(7) 20/80 + ADX<30"
+                    Level.ACTIVE -> "نشط: لمس البولنجر والارتداد + ADX<40 — إشارات أكثر وجودة أقل"
                 })
             }
         }
