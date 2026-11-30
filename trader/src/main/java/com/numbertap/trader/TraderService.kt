@@ -102,6 +102,13 @@ class TraderService : Service() {
     private lateinit var buyParams: WindowManager.LayoutParams
     private lateinit var sellMarker: MarkerView
     private lateinit var sellParams: WindowManager.LayoutParams
+    private lateinit var moveHandle: HandleView
+    private lateinit var moveParams: WindowManager.LayoutParams
+    private lateinit var resizeHandle: HandleView
+    private lateinit var resizeParams: WindowManager.LayoutParams
+    private lateinit var bubble: TextView
+    private lateinit var bubbleParams: WindowManager.LayoutParams
+    private var minimized = false
     private lateinit var tfBtn: Button
     private lateinit var modeBtn: Button
     private lateinit var maxBtn: Button
@@ -314,9 +321,19 @@ class TraderService : Service() {
             x = (sw * 0.05f).toInt()
             y = (sh * 0.18f).toInt()
             alpha = 0.7f
+            // the box itself never takes touches: you can use the chart inside it
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         wm.addView(region, regionParams)
-        makeDraggable(region, regionParams, resizable = true) { updateGeometry() }
+
+        moveHandle = HandleView(this, "✥ تحريك")
+        moveParams = overlayParams((84 * dp).toInt(), (30 * dp).toInt()).apply { alpha = 0.8f }
+        wm.addView(moveHandle, moveParams)
+        resizeHandle = HandleView(this, "⤡")
+        resizeParams = overlayParams((34 * dp).toInt(), (34 * dp).toInt()).apply { alpha = 0.8f }
+        wm.addView(resizeHandle, resizeParams)
+        positionHandles()
+        attachRegionHandles()
 
         val ms = (64 * dp).toInt()
         buyMarker = MarkerView(this, Color.rgb(0, 200, 90), "شراء")
@@ -334,7 +351,105 @@ class TraderService : Service() {
         makeDraggable(sellMarker, sellParams, resizable = false) { updateGeometry() }
 
         buildPanel()
+        buildBubble()
         main.postDelayed({ updateGeometry() }, 300)
+    }
+
+    /** Move handle sits just above the middle of the top edge, resize handle on the bottom-right corner. */
+    private fun positionHandles() {
+        moveParams.x = regionParams.x + regionParams.width / 2 - moveParams.width / 2
+        moveParams.y = regionParams.y - moveParams.height + (4 * dp).toInt()
+        resizeParams.x = regionParams.x + regionParams.width - resizeParams.width / 2
+        resizeParams.y = regionParams.y + regionParams.height - resizeParams.height / 2
+        wm.updateViewLayout(moveHandle, moveParams)
+        wm.updateViewLayout(resizeHandle, resizeParams)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachRegionHandles() {
+        var sx = 0f; var sy = 0f; var a0 = 0; var b0 = 0
+        val minSize = (80 * dp).toInt()
+        moveHandle.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; a0 = regionParams.x; b0 = regionParams.y }
+                MotionEvent.ACTION_MOVE -> {
+                    regionParams.x = a0 + (e.rawX - sx).toInt()
+                    regionParams.y = max(moveParams.height, b0 + (e.rawY - sy).toInt())
+                    wm.updateViewLayout(region, regionParams)
+                    positionHandles()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> region.post { updateGeometry() }
+            }
+            true
+        }
+        resizeHandle.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; a0 = regionParams.width; b0 = regionParams.height }
+                MotionEvent.ACTION_MOVE -> {
+                    regionParams.width = max(minSize, a0 + (e.rawX - sx).toInt())
+                    regionParams.height = max(minSize, b0 + (e.rawY - sy).toInt())
+                    wm.updateViewLayout(region, regionParams)
+                    positionHandles()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> region.postDelayed({ updateGeometry() }, 50)
+            }
+            true
+        }
+    }
+
+    /** Small round button that replaces the panel when it is minimised. Tap = open, drag = move. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildBubble() {
+        bubble = TextView(this).apply {
+            text = "📈"
+            textSize = 22f
+            gravity = Gravity.CENTER
+        }
+        updateBubble()
+        val size = (54 * dp).toInt()
+        bubbleParams = overlayParams(size, size)
+        var sx = 0f; var sy = 0f; var x0 = 0; var y0 = 0; var dragged = false
+        val slop = 10 * dp
+        bubble.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = e.rawX; sy = e.rawY; x0 = bubbleParams.x; y0 = bubbleParams.y; dragged = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - sx; val dy = e.rawY - sy
+                    if (dragged || kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) {
+                        dragged = true
+                        bubbleParams.x = x0 + dx.toInt(); bubbleParams.y = y0 + dy.toInt()
+                        wm.updateViewLayout(bubble, bubbleParams)
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (!dragged) setMinimized(false)
+            }
+            true
+        }
+    }
+
+    private fun updateBubble() {
+        bubble.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(230, 25, 25, 30))
+            setStroke((3 * dp).toInt(), if (active) Color.rgb(0, 200, 90) else Color.rgb(255, 215, 0))
+        }
+    }
+
+    private fun setMinimized(min: Boolean) {
+        if (min == minimized) return
+        minimized = min
+        if (min) {
+            bubbleParams.x = panelParams.x; bubbleParams.y = panelParams.y
+            wm.removeView(panel)
+            updateBubble()
+            wm.addView(bubble, bubbleParams)
+        } else {
+            panelParams.x = bubbleParams.x; panelParams.y = bubbleParams.y
+            wm.removeView(bubble)
+            wm.addView(panel, panelParams)
+        }
     }
 
     private fun tfLabel(): String {
@@ -364,13 +479,25 @@ class TraderService : Service() {
             }
         }
 
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val title = TextView(this).apply {
             text = "⠿  قارئ الشارت  (اسحب من هنا)"
             setTextColor(Color.WHITE)
             textSize = 13f
-            setPadding(p, p / 2, p, p)
+            setPadding(p, p, p, p)
         }
-        panel.addView(title)
+        val minBtn = Button(this).apply {
+            text = "—  تصغير"
+            setOnClickListener { setMinimized(true) }
+        }
+        titleRow.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        titleRow.addView(minBtn)
+        panel.addView(titleRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tfBtn = Button(this).apply {
@@ -463,6 +590,7 @@ class TraderService : Service() {
         setTouchable(false)
         active = true
         startBtn.text = "إيقاف"
+        updateBubble()
         signalView.text = (if (live) "يعمل (ضغط تلقائي)" else "يعمل (تنبيه فقط)") +
             " — مستوى ${level.label} — ينتظر إغلاق الشمعة…"
     }
@@ -471,16 +599,22 @@ class TraderService : Service() {
         active = false
         setTouchable(true)
         startBtn.text = "تشغيل"
+        updateBubble()
         signalView.text = "متوقف"
     }
 
     private fun setTouchable(touchable: Boolean) {
         val f = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        for ((v, lp) in listOf(region to regionParams, buyMarker to buyParams, sellMarker to sellParams)) {
+        for ((v, lp) in listOf(
+            buyMarker to buyParams, sellMarker to sellParams,
+            moveHandle to moveParams, resizeHandle to resizeParams
+        )) {
             lp.flags = if (touchable) lp.flags and f.inv() else lp.flags or f
-            lp.alpha = if (touchable) 0.7f else 0.35f
+            lp.alpha = if (touchable) 0.7f else 0.3f
             wm.updateViewLayout(v, lp)
         }
+        regionParams.alpha = if (touchable) 0.7f else 0.35f
+        wm.updateViewLayout(region, regionParams)
     }
 
     private fun updateGeometry() {
@@ -489,7 +623,7 @@ class TraderService : Service() {
         val inset = (RegionView.BORDER_DP * dp + 3 * dp).toInt()
         chartRect = Rect(
             loc[0] + inset, loc[1] + inset,
-            loc[0] + region.width - inset, loc[1] + region.height - inset
+            loc[0] + regionParams.width - inset, loc[1] + regionParams.height - inset
         )
         buyMarker.getLocationOnScreen(loc)
         buyX = loc[0] + buyMarker.width / 2f; buyY = loc[1] + buyMarker.height / 2f
@@ -540,7 +674,10 @@ class TraderService : Service() {
             if (::panel.isInitialized) panel else null,
             if (::region.isInitialized) region else null,
             if (::buyMarker.isInitialized) buyMarker else null,
-            if (::sellMarker.isInitialized) sellMarker else null
+            if (::sellMarker.isInitialized) sellMarker else null,
+            if (::moveHandle.isInitialized) moveHandle else null,
+            if (::resizeHandle.isInitialized) resizeHandle else null,
+            if (::bubble.isInitialized) bubble else null
         )) {
             try { if (v != null) wm.removeView(v) } catch (_: Exception) {}
         }
@@ -566,7 +703,6 @@ class RegionView(ctx: Context) : View(ctx) {
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = BORDER_DP * d; color = Color.rgb(255, 215, 0)
     }
-    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 215, 0) }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(255, 215, 0); textSize = 13 * d
     }
@@ -574,9 +710,23 @@ class RegionView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val h = border.strokeWidth / 2
         c.drawRect(h, h, width - h, height - h, border)
-        val s = 22 * d
-        c.drawRect(width - s, height - s, width.toFloat(), height.toFloat(), handle)
-        c.drawText("منطقة الشموع", 8 * d, 18 * d, text)
+        c.drawText("منطقة الشموع", 10 * d, 20 * d, text)
+    }
+}
+
+/** Yellow pill used as the box's move / resize grip (yellow & black are ignored by the reader). */
+class HandleView(ctx: Context, private val label: String) : View(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 215, 0) }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK; textSize = 14 * d; textAlign = Paint.Align.CENTER; isFakeBoldText = true
+    }
+
+    override fun onDraw(c: Canvas) {
+        val r = 10 * d
+        c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, fill)
+        val y = height / 2f - (text.descent() + text.ascent()) / 2
+        c.drawText(label, width / 2f, y, text)
     }
 }
 
