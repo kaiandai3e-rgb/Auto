@@ -6,6 +6,19 @@ import kotlin.math.sqrt
 
 enum class Signal { NONE, BUY, SELL }
 
+/**
+ * How picky the entry rules are. All levels need: the candle pierced a Bollinger band (20, 2)
+ * and closed back inside it.
+ *  STRICT: + RSI(14) ≤ 30 / ≥ 70
+ *  MEDIUM: + RSI(7)  ≤ 20 / ≥ 80
+ *  ACTIVE: band touch + rejection only (RSI shown but not required)
+ */
+enum class Level(val label: String, val rsiN: Int, val rsiLow: Double, val rsiHigh: Double, val useRsi: Boolean) {
+    STRICT("صارم", 14, 30.0, 70.0, true),
+    MEDIUM("متوسط", 7, 20.0, 80.0, true),
+    ACTIVE("نشط", 7, 0.0, 100.0, false)
+}
+
 data class Analysis(
     val signal: Signal,
     val candles: Int,
@@ -16,12 +29,10 @@ data class Analysis(
 )
 
 /**
- * Mean-reversion strategy: Bollinger Bands (20, 2) + RSI (14) + rejection candle.
+ * Mean-reversion strategy: Bollinger Bands (20, 2) + RSI + rejection candle (see [Level]).
  *
- * BUY  (green): last candle's low pierced the lower band, it closed back above the lower band,
- *               and RSI(14) ≤ 30 (oversold).
- * SELL (red):   last candle's high pierced the upper band, it closed back below the upper band,
- *               and RSI(14) ≥ 70 (overbought).
+ * BUY  (green): last candle's low pierced the lower band and it closed back above it.
+ * SELL (red):   last candle's high pierced the upper band and it closed back below it.
  *
  * All indicators are computed by the app from the candles it reads, so nothing has to be
  * drawn on the chart. Every value is invariant to the chart's vertical scale/offset, which is
@@ -31,8 +42,6 @@ object Strategy {
     const val BB_N = 20
     const val BB_K = 2.0
     const val RSI_N = 14
-    const val RSI_LOW = 30.0
-    const val RSI_HIGH = 70.0
     val MIN_CANDLES = max(BB_N, RSI_N * 2)
 
     fun rsi(closes: List<Double>, n: Int = RSI_N): Double {
@@ -61,12 +70,12 @@ object Strategy {
         return Triple(mean - k * sd, mean, mean + k * sd)
     }
 
-    fun analyze(c: List<Candle>): Analysis {
+    fun analyze(c: List<Candle>, level: Level = Level.STRICT): Analysis {
         if (c.size < MIN_CANDLES) {
             return Analysis(Signal.NONE, c.size, Double.NaN, 0, "شموع غير كافية (${c.size}/$MIN_CANDLES)")
         }
         val closes = c.map { it.close }
-        val r = rsi(closes)
+        val r = rsi(closes, level.rsiN)
         val (lower, _, upper) = bollinger(closes)
         val last = c.last()
 
@@ -76,12 +85,16 @@ object Strategy {
             else -> 0
         }
 
-        val buy = last.low <= lower && last.close >= lower && r <= RSI_LOW
-        val sell = last.high >= upper && last.close <= upper && r >= RSI_HIGH
+        val touchLow = last.low <= lower && last.close >= lower
+        val touchHigh = last.high >= upper && last.close <= upper
+        val buy = touchLow && (!level.useRsi || r <= level.rsiLow)
+        val sell = touchHigh && (!level.useRsi || r >= level.rsiHigh)
+        val rsiTxt = if (level.useRsi) " + RSI" else ""
 
         return when {
-            buy -> Analysis(Signal.BUY, c.size, r, band, "لمس الحد السفلي + RSI منخفض + ارتداد")
-            sell -> Analysis(Signal.SELL, c.size, r, band, "لمس الحد العلوي + RSI مرتفع + ارتداد")
+            buy -> Analysis(Signal.BUY, c.size, r, band, "ارتداد من الحد السفلي$rsiTxt")
+            sell -> Analysis(Signal.SELL, c.size, r, band, "ارتداد من الحد العلوي$rsiTxt")
+            touchLow || touchHigh -> Analysis(Signal.NONE, c.size, r, band, "لمس البولنجر لكن RSI لا يؤكد")
             else -> Analysis(Signal.NONE, c.size, r, band, "لا توجد شروط")
         }
     }

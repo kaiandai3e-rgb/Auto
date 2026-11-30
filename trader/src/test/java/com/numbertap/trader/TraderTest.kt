@@ -97,6 +97,26 @@ class TraderTest {
     }
 
     @Test
+    fun activeLevelTradesBandTouchWithoutRsiExtreme() {
+        val cs = series((0..40).map { 300.0 + if (it % 2 == 0) 5.0 else -5.0 })
+        val prev = cs.last().close
+        cs.add(Candle(prev, prev + 2, prev - 60, 301.0))
+        assertEquals(Signal.NONE, Strategy.analyze(cs, Level.STRICT).signal)
+        assertEquals(Signal.NONE, Strategy.analyze(cs, Level.MEDIUM).signal)
+        assertEquals(Signal.BUY, Strategy.analyze(cs, Level.ACTIVE).signal)
+    }
+
+    @Test
+    fun mediumLevelUsesRsi7() {
+        val closes = (0..35).map { 500.0 - it * 6 + (if (it % 3 == 0) 2.0 else 0.0) }
+        val cs = series(closes)
+        val prev = cs.last().close
+        cs.add(Candle(prev, prev + 2, prev - 80, prev + 1))
+        assertEquals(Signal.BUY, Strategy.analyze(cs, Level.MEDIUM).signal)
+        assertEquals(Signal.BUY, Strategy.analyze(cs, Level.ACTIVE).signal)
+    }
+
+    @Test
     fun notEnoughCandles() {
         val a = Strategy.analyze(series((0..10).map { it.toDouble() }))
         assertEquals(Signal.NONE, a.signal)

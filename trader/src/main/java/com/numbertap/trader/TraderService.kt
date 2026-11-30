@@ -79,7 +79,8 @@ class TraderService : Service() {
 
     // ---- settings / state (UI thread writes, worker reads) ----
     @Volatile private var active = false
-    @Volatile private var live = false
+    @Volatile private var live = true // true = tap automatically, false = alerts only
+    @Volatile private var level = Level.STRICT
     @Volatile private var tfIndex = 1
     @Volatile private var maxIndex = 2
     @Volatile private var chartRect = Rect()
@@ -104,6 +105,7 @@ class TraderService : Service() {
     private lateinit var tfBtn: Button
     private lateinit var modeBtn: Button
     private lateinit var maxBtn: Button
+    private lateinit var levelBtn: Button
     private lateinit var startBtn: Button
     private lateinit var readout: TextView
     private lateinit var signalView: TextView
@@ -230,15 +232,16 @@ class TraderService : Service() {
 
         if (active && msToClose <= DECIDE_BEFORE_MS && decidedFor != boundary) {
             decidedFor = boundary
-            val candles = readCandles() ?: return
-            val a = Strategy.analyze(candles)
+            val candles = readCandles()
+            if (candles == null) { post("⏱ ${clock()}  تعذرت قراءة الشاشة"); return }
+            val a = Strategy.analyze(candles, level)
             showAnalysis(a, msToClose)
-            if (a.signal != Signal.NONE) {
-                if (boundary < nextAllowed) {
+            when {
+                a.signal == Signal.NONE ->
+                    post("⏱ ${clock()}  فحص الشمعة: لا إشارة  (صفقات: $trades)\n${a.reason}")
+                boundary < nextAllowed ->
                     post("إشارة ${label(a.signal)} تم تجاهلها (صفقة سابقة ما زالت مفتوحة)")
-                    return
-                }
-                act(a, boundary)
+                else -> act(a, boundary)
             }
             return
         }
@@ -246,7 +249,7 @@ class TraderService : Service() {
         if (now - lastPreview >= PREVIEW_EVERY_MS) {
             lastPreview = now
             val candles = readCandles() ?: return
-            showAnalysis(Strategy.analyze(candles), msToClose)
+            showAnalysis(Strategy.analyze(candles, level), msToClose)
         }
     }
 
@@ -255,9 +258,9 @@ class TraderService : Service() {
         tone?.startTone(
             if (buy) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_NACK, 300
         )
-        val time = String.format(Locale.US, "%tT", System.currentTimeMillis())
+        val time = clock()
         if (!live) {
-            post("🔔 $time  إشارة ${label(a.signal)} (تجريبي — بدون ضغط)\n${a.reason}")
+            post("🔔 $time  إشارة ${label(a.signal)} (تنبيه فقط — بدون ضغط)\n${a.reason}")
             return
         }
         val svc = TapService.instance
@@ -270,6 +273,8 @@ class TraderService : Service() {
         if (trades >= limit) main.post { stopDetecting(); signalView.text = "تم الوصول للحد: $trades صفقات. توقف." }
     }
 
+    private fun clock() = String.format(Locale.US, "%tT", System.currentTimeMillis())
+
     private fun label(s: Signal) = if (s == Signal.BUY) "شراء 🟢" else "بيع 🔴"
 
     private fun showAnalysis(a: Analysis, msToClose: Long) {
@@ -277,7 +282,7 @@ class TraderService : Service() {
         val band = when (a.band) { -1 -> "تحت/عند السفلي"; 1 -> "فوق/عند العلوي"; else -> "داخل" }
         val secs = (msToClose / 1000.0).roundToInt()
         main.post {
-            readout.text = "شموع: ${a.candles}  |  RSI: $rsi\nبولنجر: $band  |  الإغلاق بعد: ${secs}ث"
+            readout.text = "شموع: ${a.candles}  |  RSI(${level.rsiN}): $rsi\nبولنجر: $band  |  الإغلاق بعد: ${secs}ث"
         }
     }
 
@@ -377,11 +382,12 @@ class TraderService : Service() {
             }
         }
         modeBtn = Button(this).apply {
-            text = "تجريبي"
+            text = "ضغط تلقائي"
             setOnClickListener {
                 live = !live
-                text = if (live) "حقيقي ⚠" else "تجريبي"
-                if (live) toast("الوضع الحقيقي: سيضغط التطبيق تلقائياً على أزرار المنصة")
+                text = if (live) "ضغط تلقائي" else "تنبيه فقط"
+                toast(if (live) "سيضغط تلقائياً على شراء/بيع عند الإشارة (حساب تجريبي أو حقيقي)"
+                      else "تنبيه فقط: صوت وكتابة الإشارة بدون ضغط")
             }
         }
         maxBtn = Button(this).apply {
@@ -393,6 +399,22 @@ class TraderService : Service() {
         }
         row1.addView(tfBtn); row1.addView(modeBtn); row1.addView(maxBtn)
         panel.addView(row1)
+
+        levelBtn = Button(this).apply {
+            text = "مستوى الصرامة: ${level.label}"
+            setOnClickListener {
+                level = Level.values()[(level.ordinal + 1) % Level.values().size]
+                text = "مستوى الصرامة: ${level.label}"
+                toast(when (level) {
+                    Level.STRICT -> "صارم: بولنجر + RSI(14) ≤30/≥70 — إشارات قليلة"
+                    Level.MEDIUM -> "متوسط: بولنجر + RSI(7) ≤20/≥80"
+                    Level.ACTIVE -> "نشط: لمس البولنجر مع الارتداد فقط — إشارات أكثر وجودة أقل"
+                })
+            }
+        }
+        panel.addView(levelBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
         readout = TextView(this).apply {
             text = "شموع: —  |  RSI: —"
@@ -441,7 +463,8 @@ class TraderService : Service() {
         setTouchable(false)
         active = true
         startBtn.text = "إيقاف"
-        signalView.text = if (live) "يعمل (حقيقي) — ينتظر الإشارة…" else "يعمل (تجريبي) — ينتظر الإشارة…"
+        signalView.text = (if (live) "يعمل (ضغط تلقائي)" else "يعمل (تنبيه فقط)") +
+            " — مستوى ${level.label} — ينتظر إغلاق الشمعة…"
     }
 
     private fun stopDetecting() {
