@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">زن معلوماتك</string>
+    <string name="title_activity_main">زن معلوماتك</string>
+    <string name="package_name">com.zanmaalomatak.app</string>
+    <string name="custom_url_scheme">com.zanmaalomatak.app</string>
+</resources>

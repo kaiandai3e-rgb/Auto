@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>زن معلوماتك</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="app-header">
+  <img class="logo" src="icon.jpg" alt="شعار زن معلوماتك">
+  <div>
+    <h1>زن معلوماتك</h1>
+    <p class="tagline">ألغاز • تحديات • معلومات</p>
+  </div>
+</header>
+
+<main id="app">
+  <section id="tab-riddles" class="tab active">
+    <div class="daily-card">
+      <h2>لغز اليوم</h2>
+      <p id="daily-question" class="question"></p>
+      <button class="btn primary" id="daily-btn" type="button">إظهار الحل</button>
+      <div id="daily-solution" class="solution hidden"></div>
+    </div>
+    <div class="counter" id="riddle-counter"></div>
+    <div class="tools">
+      <input id="riddle-search" type="search" placeholder="🔎 ابحث في الألغاز…" aria-label="بحث في الألغاز">
+      <button class="btn primary" id="riddle-random" type="button">🎲 لغز عشوائي</button>
+    </div>
+    <div class="filter-row" id="riddle-filters">
+      <button data-diff="all" class="chip active" type="button">الكل</button>
+      <button data-diff="easy" class="chip" type="button">سهل</button>
+      <button data-diff="medium" class="chip" type="button">متوسط</button>
+      <button data-diff="hard" class="chip" type="button">صعب</button>
+      <button data-diff="fav" class="chip" type="button">⭐ المفضلة</button>
+    </div>
+    <div class="tools">
+      <select id="riddle-cat" aria-label="التصنيف"><option value="all">كل التصنيفات</option></select>
+      <label class="check"><input type="checkbox" id="hide-solved"> إخفاء المحلولة</label>
+    </div>
+    <p class="hint" id="riddle-shown"></p>
+    <div id="riddle-list" class="card-list"></div>
+  </section>
+
+  <section id="tab-spot" class="tab">
+    <h2>أوجد الاختلاف</h2>
+    <div class="filter-row" id="spot-filters">
+      <button data-diff="all" class="chip active" type="button">الكل</button>
+      <button data-diff="easy" class="chip" type="button">سهل</button>
+      <button data-diff="medium" class="chip" type="button">متوسط</button>
+      <button data-diff="hard" class="chip" type="button">صعب</button>
+    </div>
+    <div id="spot-list"></div>
+  </section>
+
+  <section id="tab-facts" class="tab">
+    <h2>هل تعلم؟</h2>
+    <input id="fact-search" type="search" placeholder="🔎 ابحث في المعلومات…" aria-label="بحث في المعلومات">
+    <div class="filter-row" id="fact-filters">
+      <button data-level="all" class="chip active" type="button">الكل</button>
+      <button data-level="normal" class="chip" type="button">عادي</button>
+      <button data-level="strange" class="chip" type="button">غريب</button>
+      <button data-level="very-strange" class="chip" type="button">غريب جداً</button>
+      <button data-level="fav" class="chip" type="button">⭐ المفضلة</button>
+    </div>
+    <div id="fact-list" class="card-list"></div>
+  </section>
+
+  <section id="tab-youtube" class="tab">
+    <h2>قناتنا على يوتيوب</h2>
+    <div id="yt-list"></div>
+    <p class="hint">تُفتح الروابط في تطبيق يوتيوب.</p>
+  </section>
+
+  <section id="tab-settings" class="tab">
+    <h2>الإعدادات</h2>
+    <div class="card stats" id="stats"></div>
+    <div class="card">
+      <label for="font-size">حجم الخط: <strong id="font-size-value">100%</strong></label>
+      <input id="font-size" type="range" min="85" max="130" step="5" value="100">
+    </div>
+    <div class="card">
+      <h3>المظهر</h3>
+      <div class="row-btns">
+        <button class="btn" data-preset="light" type="button">فاتح</button>
+        <button class="btn" data-preset="night" type="button">ليلي</button>
+        <button class="btn" data-preset="pastel" type="button">باستيل</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>لون الخلفية</h3>
+      <div class="swatches" id="bg-swatches"></div>
+      <label class="free-color">لون حر: <input type="color" id="bg-custom" value="#ffffff"></label>
+    </div>
+    <div class="card">
+      <h3>لون الخط</h3>
+      <div class="swatches" id="fg-swatches"></div>
+      <label class="free-color">لون حر: <input type="color" id="fg-custom" value="#2b3a4a"></label>
+    </div>
+    <div class="card">
+      <h3>تذكير يومي بلغز اليوم</h3>
+      <label class="check"><input type="checkbox" id="notif-on"> تفعيل التذكير</label>
+      <label class="free-color">الوقت: <input type="time" id="notif-time" value="19:00"></label>
+      <p class="hint" id="notif-msg"></p>
+    </div>
+    <button class="btn" id="reset-settings" type="button">إعادة الإعدادات الافتراضية</button>
+    <button class="btn" id="reset-solved" type="button">مسح الألغاز المحلولة</button>
+  </section>
+</main>
+
+<nav class="bottom-nav">
+  <button data-tab="riddles" class="nav-btn active" type="button"><span class="ico">❓</span>ألغاز</button>
+  <button data-tab="spot" class="nav-btn" type="button"><span class="ico">🔍</span>الاختلاف</button>
+  <button data-tab="facts" class="nav-btn" type="button"><span class="ico">💡</span>هل تعلم</button>
+  <button data-tab="youtube" class="nav-btn" type="button"><span class="ico">▶️</span>يوتيوب</button>
+  <button data-tab="settings" class="nav-btn" type="button"><span class="ico">⚙️</span>إعدادات</button>
+</nav>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
