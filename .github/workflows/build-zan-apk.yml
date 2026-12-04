@@ -3,6 +3,8 @@ on:
   push:
     paths: ['zan-maalomatak/**', '.github/workflows/build-zan-apk.yml']
   workflow_dispatch:
+permissions:
+  contents: write
 defaults:
   run:
     working-directory: zan-maalomatak
@@ -22,3 +24,13 @@ jobs:
         with:
           name: zan-maalomatak-debug-apk
           path: zan-maalomatak/android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Commit APK to repo
+        working-directory: .
+        run: |
+          mkdir -p zan-maalomatak-apk
+          cp zan-maalomatak/android/app/build/outputs/apk/debug/app-debug.apk zan-maalomatak-apk/zan-maalomatak.apk
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add zan-maalomatak-apk
+          git commit -m "Add built Zan APK" || echo "no changes"
+          git push
