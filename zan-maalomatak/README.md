@@ -3,3 +3,4 @@
 محلياً: `npm install && npx cap sync android && cd android && ./gradlew assembleDebug`
 
 
+
